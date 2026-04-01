@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>净像AI - 影像参数补全助手 (单机版)</title>
+    <script src="https://cdn.jsdelivr.net/npm/piexifjs@1.0.6/piexif.js"></script>
+    <style>
+        :root {
+            --primary-color: #007AFF;
+            --bg-color: #F2F2F7;
+            --card-bg: #FFFFFF;
+            --text-main: #1C1C1E;
+            --text-sub: #8E8E93;
+            --success-color: #34C759;
+            --danger-color: #FF3B30;
+            --warning-color: #FF9500;
+        }
+
+        body {
+            margin: 0; padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .container {
+            flex: 1; display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            padding: 20px; box-sizing: border-box; width: 100%;
+        }
+
+        .card {
+            background: var(--card-bg); border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            padding: 30px; width: 100%; max-width: 400px;
+            text-align: center; box-sizing: border-box;
+        }
+
+        .app-logo {
+            max-width: 180px; height: auto; margin-bottom: 30px;
+            display: block; margin-left: auto; margin-right: auto;
+        }
+
+        .btn {
+            background-color: var(--primary-color); color: white; border: none; 
+            padding: 14px; border-radius: 12px; width: 100%; font-size: 16px; 
+            font-weight: 600; cursor: pointer; margin-top: 15px;
+            transition: opacity 0.2s; -webkit-appearance: none; box-sizing: border-box; 
+            text-align: center; display: inline-block; 
+        }
+        .btn:active { opacity: 0.8; }
+        .btn:disabled { background-color: #C7C7CC; cursor: not-allowed; }
+        .btn-success { background-color: var(--success-color); }
+        .btn-beta { background-color: var(--warning-color); margin-top: 10px; }
+
+        .error { color: var(--danger-color); font-size: 13px; margin-top: 10px; min-height: 18px; }
+        .processing { color: var(--primary-color); font-size: 13px; margin-top: 10px; font-weight: bold; }
+        .success { color: var(--success-color); font-size: 13px; margin-top: 10px; font-weight: bold; }
+
+        .upload-area {
+            border: 2px dashed #C7C7CC; border-radius: 12px; padding: 40px 20px; cursor: pointer;
+            position: relative; background: #FAFAFA; transition: border-color 0.2s; margin-bottom: 20px;
+        }
+        .upload-area:hover { border-color: var(--primary-color); }
+        #fileInput { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+        #preview {
+            display: block; margin: 15px auto 0 auto; max-width: 100%; max-height: 250px;
+            border-radius: 8px; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            object-fit: cover; -webkit-touch-callout: default;
+        }
+
+        .ios-tip {
+            background-color: #E8F2FF; color: #007AFF; padding: 15px; border-radius: 12px;
+            font-size: 13px; margin-top: 20px; display: none; border: 1px solid rgba(0,122,255,0.2);
+            line-height: 1.6; width: 100%; box-sizing: border-box; 
+        }
+
+        .disclaimer {
+            width: 100%; background: #F2F2F7; padding: 20px; font-size: 10px;
+            color: #8E8E93; border-top: 1px solid #E5E5EA; text-align: left;
+            box-sizing: border-box; line-height: 1.4; margin-top: auto; 
+        }
+        .disclaimer h3 { margin: 0 0 5px 0; font-size: 11px; font-weight: bold; color: #636366; }
+    </style>
+</head>
+<body>
+    
+    <div class="container">
+        <div id="page-app" class="card">
+            <img src="logo.png" alt="净像AI" class="app-logo" onerror="this.style.display='none'">
+            
+            <div class="upload-area" id="uploadBox" onclick="document.getElementById('fileInput').click()">
+                 <p id="uploadText" style="margin:0; color:#8E8E93;">
+                    点击上传图片<br>
+                    <span style="font-size:12px; opacity:0.7">支持自动扩容与 EXIF 注入</span>
+                </p>
+                 <input type="file" id="fileInput" hidden accept="image/*" onchange="handleFileSelect(this)">
+            </div>
+            
+            <img id="preview" alt="预览">
+            <div id="status" style="margin-top:10px;"></div>
+            
+            <button id="processBtn" class="btn" onclick="processImage(false)" style="margin-top: 20px; display:none;">处理图片</button>
+            <button id="processBetaBtn" class="btn btn-beta" onclick="processImage(true)" style="margin-top: 10px; display:none;">测试版（极度增强）</button>
+            
+            <div id="iosTip" class="ios-tip">
+                📱 <b>苹果手机用户提示：</b><br>
+                请<b>长按上方图片</b>，选择“存储到‘照片’”，即可保存到相册。
+            </div>
+
+            <a id="downloadLink" class="btn btn-success" style="display:none; text-decoration:none; margin-top:20px; cursor: pointer;">下载处理完成的图片</a>
+        </div>
+    </div>
+
+    <div class="disclaimer">
+        <h3>【免责声明】</h3>
+        1. 用途限定： 本工具仅供摄影爱好者、设计师用于图片元数据（EXIF）的合规管理与学习研究。<br>
+        2. 禁止违规： 严禁将本工具用于对抗国家法律法规、伪造事实进行诈骗，或恶意规避各互联网平台的审核规则。<br>
+        3. 责任界定： 仅限本地离线处理测试，不提供任何商业保证。
+    </div>
+
+    <script>
+        let currentCanvas = null; 
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        
+        function base64ToBlob(base64) {
+            const parts = base64.split(';base64,');
+            const contentType = parts[0].split(':')[1];
+            const raw = window.atob(parts[1]);
+            const rawLength = raw.length;
+            const uInt8Array = new Uint8Array(rawLength);
+            for (let i = 0; i < rawLength; ++i) { uInt8Array[i] = raw.charCodeAt(i); }
+            return new Blob([uInt8Array], { type: contentType });
+        }
+
+        // --- 核心算法1：经典水印净化 ---
+        const DEFAULT_CONFIG = {
+            geo: { warpStrength: 1.0, resizeRatio: 0.5, rotationAngle: 0.5, addNoise: true },
+            median: { radius: 1, iterations: 1, mixOriginal: 10 },
+            quant: { levels: 64, noiseStrength: 8, monochrome: true },
+            analog: { gridStrength: 5, scanlineStrength: 3, lensBlur: 0.0, chromatic: 0.5 },
+            quality: 0.95
+        };
+
+        function mergeConfig(defaultConf, customConf) {
+            const result = { ...defaultConf };
+            for (const key in customConf) {
+                if (typeof customConf[key] === 'object' && customConf[key] !== null) {
+                    result[key] = { ...defaultConf[key], ...customConf[key] };
+                } else { result[key] = customConf[key]; }
+            }
+            return result;
+        }
+
+        async function applyGeometricStage(ctx, width, height, config) {
+            const inputData = ctx.getImageData(0, 0, width, height);
+            const outputData = ctx.createImageData(width, height);
+            const data = inputData.data; const out = outputData.data;
+            const maxDist = Math.sqrt(Math.pow(width / 2, 2) + Math.pow(height / 2, 2));
+            const centerX = width / 2; const centerY = height / 2;
+            const baseStrength = config.warpStrength * 3; const frequency = 0.02;
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const dist = Math.sqrt(Math.pow(x - centerX, 2) + Math.pow(y - centerY, 2));
+                    let weight = Math.pow(dist / maxDist, 3.0);
+                    const currentStrength = baseStrength * weight;
+                    let srcX = Math.max(0, Math.min(width - 2, x + Math.sin(y * frequency) * currentStrength));
+                    let srcY = Math.max(0, Math.min(height - 2, y + Math.cos(x * frequency) * currentStrength));
+                    
+                    const x0 = Math.floor(srcX); const x1 = x0 + 1;
+                    const y0 = Math.floor(srcY); const y1 = y0 + 1;
+                    const wx = srcX - x0; const wy = srcY - y0;
+                    const idx00 = (y0 * width + x0) * 4; const idx10 = (y0 * width + x1) * 4;
+                    const idx01 = (y1 * width + x0) * 4; const idx11 = (y1 * width + x1) * 4;
+                    const dstIdx = (y * width + x) * 4;
+                    for (let c = 0; c < 4; c++) {
+                        const val0 = data[idx00 + c] * (1 - wx) + data[idx10 + c] * wx;
+                        const val1 = data[idx01 + c] * (1 - wx) + data[idx11 + c] * wx;
+                        out[dstIdx + c] = val0 * (1 - wy) + val1 * wy;
+                    }
+                }
+            }
+            const tempCanvas = document.createElement('canvas'); tempCanvas.width = width; tempCanvas.height = height;
+            tempCanvas.getContext('2d').putImageData(outputData, 0, 0);
+            ctx.clearRect(0, 0, width, height); ctx.save();
+            ctx.translate(width / 2, height / 2);
+            const angleRad = (config.rotationAngle * Math.PI) / 180;
+            const autoFitScale = 1 + Math.abs(Math.sin(angleRad)) * 1.2;
+            ctx.rotate(angleRad); ctx.scale(autoFitScale, autoFitScale);
+            ctx.scale(1 + (config.resizeRatio / 100), 1 - (config.resizeRatio / 200));
+            ctx.drawImage(tempCanvas, -width / 2, -height / 2); ctx.restore();
+            
+            if (config.addNoise) {
+                const id = ctx.getImageData(0, 0, width, height); const p = id.data;
+                for (let i = 0; i < p.length; i += 4) {
+                    const n = (Math.random() - 0.5) * 3;
+                    p[i] = Math.max(0, Math.min(255, p[i] + n)); p[i+1] = Math.max(0, Math.min(255, p[i+1] + n)); p[i+2] = Math.max(0, Math.min(255, p[i+2] + n));
+                }
+                ctx.putImageData(id, 0, 0);
+            }
+        }
+
+        function applyMedianFilterAlgorithm(imageData, width, height, radius) {
+            const data = imageData.data; const outputData = new Uint8ClampedArray(data.length);
+            const windowSize = (2 * radius + 1) * (2 * radius + 1); const mid = Math.floor(windowSize / 2);
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const rArr = [], gArr = [], bArr = [];
+                    for (let ky = -radius; ky <= radius; ky++) {
+                        for (let kx = -radius; kx <= radius; kx++) {
+                            const idx = (Math.min(height - 1, Math.max(0, y + ky)) * width + Math.min(width - 1, Math.max(0, x + kx))) * 4;
+                            rArr.push(data[idx]); gArr.push(data[idx + 1]); bArr.push(data[idx + 2]);
+                        }
+                    }
+                    rArr.sort((a, b) => a - b); gArr.sort((a, b) => a - b); bArr.sort((a, b) => a - b);
+                    const dstIdx = (y * width + x) * 4;
+                    outputData[dstIdx] = rArr[mid]; outputData[dstIdx + 1] = gArr[mid]; outputData[dstIdx + 2] = bArr[mid]; outputData[dstIdx + 3] = data[dstIdx + 3];
+                }
+            }
+            return new ImageData(outputData, width, height);
+        }
+
+        function applyQuantizationAlgorithm(imageData, config) {
+            const data = imageData.data; const lut = new Uint8Array(256); const step = 255 / (config.levels - 1);
+            for (let i = 0; i < 256; i++) lut[i] = Math.floor(Math.round(i / step) * step);
+            for (let i = 0; i < data.length; i += 4) {
+                let r = lut[data[i]], g = lut[data[i+1]], b = lut[data[i+2]];
+                if (config.noiseStrength > 0) {
+                    const noise = (Math.random() - 0.5) * config.noiseStrength;
+                    if (config.monochrome) { r += noise; g += noise; b += noise; }
+                    else { r += noise; g += (Math.random() - 0.5) * config.noiseStrength; b += (Math.random() - 0.5) * config.noiseStrength; }
+                }
+                data[i] = Math.max(0, Math.min(255, r)); data[i+1] = Math.max(0, Math.min(255, g)); data[i+2] = Math.max(0, Math.min(255, b));
+            }
+        }
+
+        function applyAnalogInterference(ctx, width, height, config) {
+            if (config.chromatic > 0) {
+                const imageData = ctx.getImageData(0, 0, width, height); const data = imageData.data; const originalData = new Uint8ClampedArray(data);
+                for (let y = 0; y < height; y++) {
+                    for (let x = 0; x < width; x++) {
+                        const idx = (y * width + x) * 4;
+                        const idxR = (y * width + Math.floor(Math.min(width - 1, Math.max(0, x + config.chromatic)))) * 4;
+                        const idxB = (y * width + Math.floor(Math.min(width - 1, Math.max(0, x - config.chromatic)))) * 4;
+                        data[idx] = originalData[idxR]; data[idx + 2] = originalData[idxB + 2];
+                    }
+                }
+                ctx.putImageData(imageData, 0, 0);
+            }
+            if (config.scanlineStrength > 0) {
+                ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = config.scanlineStrength / 100;
+                const sc = document.createElement('canvas'); sc.width = 1; sc.height = 3; const sCtx = sc.getContext('2d');
+                sCtx.fillStyle = '#000'; sCtx.fillRect(0, 0, 1, 1); sCtx.fillStyle = '#808080'; sCtx.fillRect(0, 1, 1, 1); sCtx.fillStyle = '#fff'; sCtx.fillRect(0, 2, 1, 1);
+                ctx.fillStyle = ctx.createPattern(sc, 'repeat'); ctx.fillRect(0, 0, width, height); ctx.restore();
+            }
+        }
+
+        async function purifyImageUltimate(imageSource, customOptions = {}) {
+            const config = mergeConfig(DEFAULT_CONFIG, customOptions);
+            const img = new Image(); img.src = imageSource; await new Promise(r => img.onload = r);
+            const width = img.width; const height = img.height;
+            const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+            await applyGeometricStage(ctx, width, height, config.geo);
+            
+            const stage1Data = ctx.getImageData(0, 0, width, height);
+            const stage2Data = applyMedianFilterAlgorithm(stage1Data, width, height, config.median.radius);
+            
+            if (config.median.mixOriginal > 0) {
+                const tempC = document.createElement('canvas'); tempC.width = width; tempC.height = height;
+                tempC.getContext('2d').putImageData(stage2Data, 0, 0);
+                ctx.save(); ctx.globalAlpha = 1.0 - (config.median.mixOriginal / 100); ctx.drawImage(tempC, 0, 0); ctx.restore();
+            } else { ctx.putImageData(stage2Data, 0, 0); }
+            
+            const stage3Data = ctx.getImageData(0, 0, width, height);
+            applyQuantizationAlgorithm(stage3Data, config.quant); ctx.putImageData(stage3Data, 0, 0);
+            applyAnalogInterference(ctx, width, height, config.analog);
+            return canvas.toDataURL('image/jpeg', config.quality);
+        }
+
+        // --- 核心算法2：物理链路相机模拟 (BETA) ---
+        const BETA_CONFIG = {
+            distortion: -0.02, pitch: -0.02, yaw: -0.02, blur: 0.3, ca: 2, vignetting: 30,
+            noise: 5, artifactBoost: 10, quality: 0.90, brightnessBoost: 1.05, contrastBoost: 1.02, saturationBoost: 1.02
+        };
+
+        async function runBetaPipeline(targetCanvas) {
+            const ctx = targetCanvas.getContext('2d', { willReadFrequently: true });
+            const originalImg = new Image(); await new Promise(r => { originalImg.onload = r; originalImg.src = targetCanvas.toDataURL(); });
+            
+            const MAX_WIDTH = 2500; 
+            if (targetCanvas.width > MAX_WIDTH) {
+                const scale = MAX_WIDTH / targetCanvas.width;
+                const tempC = document.createElement('canvas'); tempC.width = targetCanvas.width * scale; tempC.height = targetCanvas.height * scale;
+                tempC.getContext('2d').drawImage(originalImg, 0, 0, tempC.width, tempC.height);
+                targetCanvas.width = tempC.width; targetCanvas.height = tempC.height; ctx.drawImage(tempC, 0, 0);
+                originalImg.src = tempC.toDataURL(); await new Promise(r => originalImg.onload = r);
+            }
+
+            document.getElementById('status').innerText = "Beta: 计算光路折射..."; await new Promise(r => setTimeout(r, 50));
+            beta_applyGeometry(ctx, targetCanvas.width, targetCanvas.height, originalImg);
+
+            document.getElementById('status').innerText = "Beta: 模拟色散缺陷..."; await new Promise(r => setTimeout(r, 50));
+            beta_applyOptics(ctx, targetCanvas.width, targetCanvas.height);
+
+            document.getElementById('status').innerText = "Beta: 传感器重采样..."; await new Promise(r => setTimeout(r, 50));
+            beta_applySensor(ctx, targetCanvas.width, targetCanvas.height);
+
+            document.getElementById('status').innerText = "Beta: ISP 色彩处理..."; await new Promise(r => setTimeout(r, 50));
+            await beta_applyISP(ctx, targetCanvas.width, targetCanvas.height, targetCanvas);
+        }
+
+        function beta_applyGeometry(ctx, w, h, originalImg) {
+            const cx = w / 2, cy = h / 2, maxRadius = Math.sqrt(cx * cx + cy * cy);
+            const zoomFactor = 1 + (Math.abs(BETA_CONFIG.distortion) + Math.abs(BETA_CONFIG.pitch) + Math.abs(BETA_CONFIG.yaw)) * 0.75; 
+            ctx.clearRect(0, 0, w, h); ctx.drawImage(originalImg, w - w * zoomFactor, h - h * zoomFactor, w * zoomFactor, h * zoomFactor);
+
+            const srcData = ctx.getImageData(0, 0, w, h).data; const outputImageData = ctx.createImageData(w, h); const dstData = outputImageData.data;
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    let z = 1.0 - (BETA_CONFIG.pitch * (y - cy) / cy * 0.5) - (BETA_CONFIG.yaw * (x - cx) / cx * 0.5);
+                    if (z < 0.1) continue; 
+                    const ix = cx + (x - cx) / z; const iy = cy + (y - cy) / z;
+                    const distFactor = 1.0 / (1.0 + BETA_CONFIG.distortion * ((ix-cx)*(ix-cx) + (iy-cy)*(iy-cy)) / (maxRadius * maxRadius));
+                    const sourceIndex = (Math.max(0, Math.min(h - 1, Math.floor(cy + (iy - cy) * distFactor))) * w + Math.max(0, Math.min(w - 1, Math.floor(cx + (ix - cx) * distFactor)))) * 4;
+                    const targetIndex = (y * w + x) * 4;
+                    dstData[targetIndex] = srcData[sourceIndex]; dstData[targetIndex+1] = srcData[sourceIndex+1]; dstData[targetIndex+2] = srcData[sourceIndex+2]; dstData[targetIndex+3] = 255;
+                }
+            }
+            ctx.putImageData(outputImageData, 0, 0);
+        }
+
+        function beta_applyOptics(ctx, w, h) {
+            if (BETA_CONFIG.blur > 0) {
+                const tempC = document.createElement('canvas'); tempC.width = w; tempC.height = h; tempC.getContext('2d').drawImage(ctx.canvas, 0, 0);
+                ctx.clearRect(0,0,w,h); ctx.filter = `blur(${BETA_CONFIG.blur}px)`; ctx.drawImage(tempC, 0, 0); ctx.filter = 'none';
+            }
+            const data = ctx.getImageData(0, 0, w, h).data; const newImgData = ctx.createImageData(w, h); const newData = newImgData.data;
+            const cx = w / 2, cy = h / 2, maxDist = Math.sqrt(cx*cx + cy*cy), vigStrength = BETA_CONFIG.vignetting / 100;
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4; const dx = x - cx, dy = y - cy, normDist = Math.sqrt(dx*dx + dy*dy) / maxDist;
+                    const rX = Math.max(0, Math.min(w-1, Math.floor(cx + dx * (1 - (BETA_CONFIG.ca * 0.0015 * normDist)))));
+                    const rY = Math.max(0, Math.min(h-1, Math.floor(cy + dy * (1 - (BETA_CONFIG.ca * 0.0015 * normDist)))));
+                    const bX = Math.max(0, Math.min(w-1, Math.floor(cx + dx * (1 + (BETA_CONFIG.ca * 0.0015 * normDist)))));
+                    const bY = Math.max(0, Math.min(h-1, Math.floor(cy + dy * (1 + (BETA_CONFIG.ca * 0.0015 * normDist)))));
+                    let vig = Math.max(0, 1.0 - (vigStrength * Math.pow(normDist, 2.5)));
+                    newData[idx] = data[(rY*w + rX)*4] * vig; newData[idx+1] = data[idx + 1] * vig; newData[idx+2] = data[(bY*w + bX)*4 + 2] * vig; newData[idx+3] = 255;
+                }
+            }
+            ctx.putImageData(newImgData, 0, 0);
+        }
+
+        function beta_applySensor(ctx, w, h) {
+            const src = ctx.getImageData(0, 0, w, h).data; const outputData = ctx.createImageData(w, h); const dst = outputData.data;
+            const rawBuffer = new Float32Array(w * h);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    let val = y % 2 === 0 ? (x % 2 === 0 ? src[(y*w+x)*4] : src[(y*w+x)*4+1]) : (x % 2 === 0 ? src[(y*w+x)*4+1] : src[(y*w+x)*4+2]);
+                    if (BETA_CONFIG.noise > 0) val += (Math.random() - 0.5) * 2 * BETA_CONFIG.noise;
+                    rawBuffer[y * w + x] = val;
+                }
+            }
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const pIdx = y * w + x; const idx = pIdx * 4; let r=0, g=0, b=0; const cVal = rawBuffer[pIdx];
+                    const up = rawBuffer[pIdx-w], down = rawBuffer[pIdx+w], left = rawBuffer[pIdx-1], right = rawBuffer[pIdx+1];
+                    if (y%2===0 && x%2===0) { r = cVal; g = (up+down+left+right)*0.25; b = (rawBuffer[pIdx-w-1] + rawBuffer[pIdx-w+1] + rawBuffer[pIdx+w-1] + rawBuffer[pIdx+w+1])*0.25; } 
+                    else if (y%2!==0 && x%2!==0) { b = cVal; g = (up+down+left+right)*0.25; r = (rawBuffer[pIdx-w-1] + rawBuffer[pIdx-w+1] + rawBuffer[pIdx+w-1] + rawBuffer[pIdx+w+1])*0.25; } 
+                    else { g = cVal; if (y%2===0) { r = (left+right)*0.5; b = (up+down)*0.5; } else { b = (left+right)*0.5; r = (up+down)*0.5; } }
+                    dst[idx] = r; dst[idx+1] = g; dst[idx+2] = b; dst[idx+3] = 255;
+                }
+            }
+            ctx.putImageData(outputData, 0, 0);
+        }
+
+        function beta_applyISP(ctx, w, h, canvas) {
+            return new Promise(resolve => {
+                const tempC = document.createElement('canvas'); tempC.width = w; tempC.height = h;
+                tempC.getContext('2d').drawImage(canvas, 0, 0); ctx.clearRect(0,0,w,h);
+                ctx.filter = `brightness(${BETA_CONFIG.brightnessBoost}) contrast(${BETA_CONFIG.contrastBoost}) saturate(${BETA_CONFIG.saturationBoost})`;
+                ctx.drawImage(tempC, 0, 0); ctx.filter = 'none';
+                setTimeout(() => {
+                    const finalImg = new Image();
+                    finalImg.onload = () => { ctx.clearRect(0,0,w,h); ctx.drawImage(finalImg, 0, 0); resolve(); };
+                    finalImg.src = canvas.toDataURL('image/jpeg', BETA_CONFIG.quality);
+                }, 50);
+            });
+        }
+
+        function handleFileSelect(input) {
+            const file = input.files[0]; if (!file) return;
+            const reader = new FileReader();
+            document.getElementById('status').innerText = "读取解析中..."; document.getElementById('status').className = "processing";
+            ['downloadLink', 'iosTip', 'processBtn', 'processBetaBtn'].forEach(id => document.getElementById(id).style.display = 'none');
+            document.getElementById('uploadText').innerHTML = `已就绪: ${file.name.substring(0, 15)}...<br><span style="font-size:12px; opacity:0.7">点击更换图片</span>`;
+
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    document.getElementById('preview').src = e.target.result; document.getElementById('preview').style.display = 'block';
+                    document.getElementById('processBtn').style.display = 'inline-block'; document.getElementById('processBetaBtn').style.display = 'inline-block';
+                    document.getElementById('status').innerText = "";
+                    currentCanvas = document.createElement('canvas'); currentCanvas.width = img.width; currentCanvas.height = img.height;
+                    currentCanvas.getContext('2d').drawImage(img, 0, 0);
+                };
+                img.onerror = () => { document.getElementById('status').innerText = "图片损坏或不支持"; document.getElementById('status').className = "error"; };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+        const randomFloat = (min, max) => Math.random() * (max - min) + min;
+        const degToDmsRational = (deg) => [[Math.floor(deg), 1], [Math.floor((deg - Math.floor(deg)) * 60), 1], [Math.round((((deg - Math.floor(deg)) * 60) - Math.floor((deg - Math.floor(deg)) * 60)) * 60 * 100), 100]];
+
+        function generateIphoneData(width, height) {
+            const now = new Date(); const pad = n => n.toString().padStart(2, '0');
+            const dateTimeStr = `${now.getFullYear()}:${pad(now.getMonth()+1)}:${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+            let focalLenVal = 6.86, focal35mm = 24, fNumVal = 1.78, lensType = Math.random();
+            if (lensType >= 0.7 && lensType < 0.85) { focalLenVal = 2.22; focal35mm = 13; fNumVal = 2.2; } else if (lensType >= 0.85) { focalLenVal = 9.0; focal35mm = 77; fNumVal = 2.8; }
+            const shutter = randomInt(50, 3000);
+            return piexif.dump({
+                "0th": { [piexif.ImageIFD.Make]: "Apple", [piexif.ImageIFD.Model]: "iPhone 14 Pro", [piexif.ImageIFD.Software]: "18.6.2", [piexif.ImageIFD.DateTime]: dateTimeStr, [piexif.ImageIFD.Orientation]: 1 },
+                "Exif": { [piexif.ExifIFD.ExifVersion]: "0232", [piexif.ExifIFD.DateTimeOriginal]: dateTimeStr, [piexif.ExifIFD.ISOSpeedRatings]: randomInt(50, 800), [piexif.ExifIFD.ExposureTime]: [1, shutter], [piexif.ExifIFD.FocalLength]: [Math.round(focalLenVal * 100), 100], [piexif.ExifIFD.FocalLengthIn35mmFilm]: focal35mm, [piexif.ExifIFD.LensMake]: "Apple", [piexif.ExifIFD.LensModel]: `iPhone 14 Pro back triple camera`, [piexif.ExifIFD.PixelXDimension]: width, [piexif.ExifIFD.PixelYDimension]: height },
+                "GPS": { [piexif.GPSIFD.GPSLatitudeRef]: "N", [piexif.GPSIFD.GPSLatitude]: degToDmsRational(randomFloat(28.0, 40.0)), [piexif.GPSIFD.GPSLongitudeRef]: "E", [piexif.GPSIFD.GPSLongitude]: degToDmsRational(randomFloat(105.0, 118.0)), [piexif.GPSIFD.GPSAltitudeRef]: 0, [piexif.GPSIFD.GPSAltitude]: [Math.round(randomFloat(4.0, 100.0)*100), 100] }
+            });
+        }
+
+        async function processImage(isBeta = false) {
+            if (!currentCanvas) return;
+            let dl = document.getElementById('downloadLink'); const status = document.getElementById('status');
+            document.getElementById('processBtn').disabled = true; document.getElementById('processBetaBtn').disabled = true;
+            status.className = "processing"; dl.style.display = 'none'; document.getElementById('iosTip').style.display = 'none';
+
+            setTimeout(async () => {
+                try {
+                    if (isBeta) { status.innerText = "初始化物理链路模拟..."; await runBetaPipeline(currentCanvas); } 
+                    else {
+                        status.innerText = "进行智能净化与扩容...";
+                        const purifiedBase64 = await purifyImageUltimate(currentCanvas.toDataURL("image/jpeg"));
+                        const img = new Image(); img.src = purifiedBase64; await new Promise(r => img.onload = r);
+                        currentCanvas.width = img.width; currentCanvas.height = img.height; currentCanvas.getContext('2d').drawImage(img, 0, 0);
+                    }
+
+                    const targetArea = 4032 * 3024; const currentArea = currentCanvas.width * currentCanvas.height;
+                    let finalCanvas = currentCanvas;
+                    if (currentArea < targetArea * 0.7) {
+                        status.innerText = "模拟高分辨率...";
+                        const scale = Math.min(Math.sqrt(targetArea / currentArea), 5.0);
+                        finalCanvas = document.createElement('canvas'); finalCanvas.width = Math.floor(currentCanvas.width * scale); finalCanvas.height = Math.floor(currentCanvas.height * scale);
+                        const ctx = finalCanvas.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+                        ctx.drawImage(currentCanvas, 0, 0, finalCanvas.width, finalCanvas.height);
+                    }
+
+                    status.innerText = "写入元数据...";
+                    const finalData = piexif.insert(generateIphoneData(finalCanvas.width, finalCanvas.height), finalCanvas.toDataURL("image/jpeg", 0.98));
+                    document.getElementById('preview').src = finalData;
+
+                    if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) { document.getElementById('iosTip').style.display = 'block'; } 
+                    else {
+                        const newDl = dl.cloneNode(true); dl.parentNode.replaceChild(newDl, dl); dl = newDl; 
+                        const url = URL.createObjectURL(base64ToBlob(finalData));
+                        dl.style.display = 'block'; dl.href = url; dl.download = `IMG_${randomInt(1000,9999)}.jpg`;
+                        dl.onclick = () => setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    }
+                    status.innerText = "处理成功！"; status.className = "success";
+                    document.getElementById('uploadText').innerHTML = `<span style="color:#007AFF; font-weight:bold;">已完成！点击此处继续上传</span>`;
+                } catch (e) { status.innerText = "异常：" + e.message; status.className = "error"; } 
+                finally { document.getElementById('processBtn').disabled = false; document.getElementById('processBetaBtn').disabled = false; }
+            }, 300);
+        }
+    </script>
+</body>
+</html>
